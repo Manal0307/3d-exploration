@@ -1,9 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls, GLTFLoader, RGBELoader } from "three-stdlib";
 
+let canetteMesh = null;
+
 function ThreeScene() {
   const containerRef = useRef();
+  const [sceneReady, setSceneReady] = useState(false);
 
   useEffect(() => {
     const scene = new THREE.Scene();
@@ -20,13 +23,13 @@ function ThreeScene() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.outputEncoding = THREE.sRGBEncoding;
+
     containerRef.current.innerHTML = "";
     containerRef.current.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
-    // === HDRI ===
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     pmremGenerator.compileEquirectangularShader();
 
@@ -42,14 +45,12 @@ function ThreeScene() {
       },
       undefined,
       (err) => {
-        console.error("Erreur chargement HDRI :", err);
+        console.error("Erreur HDRI :", err);
       }
     );
 
-    // === CANETTE ===
     const loader = new GLTFLoader();
     loader.load("/models/jost.glb", (gltf) => {
-      console.log("modèle chargé");
       const model = gltf.scene;
       model.scale.set(1, 1, 1);
 
@@ -60,12 +61,18 @@ function ThreeScene() {
 
       model.traverse((child) => {
         if (child.isMesh && child.material) {
+          canetteMesh = child;
+
+          // 🔧 Important : retirer la texture pour voir la couleur
+          child.material.map = null;
+          child.material.color.set("white");
           child.material.envMapIntensity = 1.5;
           child.material.needsUpdate = true;
         }
       });
 
       scene.add(model);
+      setSceneReady(true);
     });
 
     const animate = () => {
@@ -90,18 +97,68 @@ function ThreeScene() {
     };
   }, []);
 
+  const changeCanColor = (color) => {
+    if (canetteMesh) {
+      canetteMesh.material.map = null; // retirer la texture (encore une fois au cas où)
+      canetteMesh.material.color.set(color);
+      canetteMesh.material.needsUpdate = true;
+    }
+  };
+
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        width: "100vw",
-        height: "100vh",
-        overflow: "hidden",
-      }}
-    />
+    <>
+      {/* 🎨 Boutons couleurs */}
+      {sceneReady && (
+        <div
+          style={{
+            position: "absolute",
+            top: "20px",
+            left: "20px",
+            display: "flex",
+            gap: "12px",
+            zIndex: 10,
+          }}
+        >
+          <div
+            onClick={() => changeCanColor("pink")}
+            style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "50%",
+              backgroundColor: "pink",
+              cursor: "pointer",
+              border: "2px solid #aaa",
+              boxShadow: "0 2px 4px rgba(0,0,0,0.2)",
+            }}
+          />
+          <div
+            onClick={() => changeCanColor("yellow")}
+            style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "50%",
+              backgroundColor: "yellow",
+              cursor: "pointer",
+              border: "2px solid #aaa",
+              boxShadow: "0 2px 4px rgba(0,0,0,0.2)",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Scène 3D */}
+      <div
+        ref={containerRef}
+        style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          width: "100vw",
+          height: "100vh",
+          overflow: "hidden",
+        }}
+      />
+    </>
   );
 }
 
