@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls, GLTFLoader, RGBELoader } from "three-stdlib";
 
-let canetteMesh = null;
+let canetteMaterial = null;
 
 function ThreeScene() {
   const containerRef = useRef();
@@ -61,13 +61,15 @@ function ThreeScene() {
 
       model.traverse((child) => {
         if (child.isMesh && child.material) {
-          canetteMesh = child;
-
-          // 🔧 Important : retirer la texture pour voir la couleur
-          child.material.map = null;
-          child.material.color.set("white");
+          // On garde la texture ! 👇
+          child.material.color.set("white"); // teinte de base
           child.material.envMapIntensity = 1.5;
           child.material.needsUpdate = true;
+
+          // On sauvegarde le matériau pour le modifier plus tard
+          if (!canetteMaterial) {
+            canetteMaterial = child.material;
+          }
         }
       });
 
@@ -98,22 +100,22 @@ function ThreeScene() {
   }, []);
 
   const changeCanColor = (color) => {
-    if (canetteMesh) {
-      canetteMesh.material.map = null; // retirer la texture (encore une fois au cas où)
-      canetteMesh.material.color.set(color);
-      canetteMesh.material.needsUpdate = true;
+    if (canetteMaterial) {
+      canetteMaterial.color.set(color); // applique une teinte
+      canetteMaterial.needsUpdate = true;
     }
   };
 
   return (
     <>
-      {/* 🎨 Boutons couleurs */}
+      {/* Boutons couleur */}
       {sceneReady && (
         <div
           style={{
             position: "absolute",
             top: "20px",
-            left: "20px",
+            left: "50%",
+            transform: "translateX(-50%)",
             display: "flex",
             gap: "12px",
             zIndex: 10,
