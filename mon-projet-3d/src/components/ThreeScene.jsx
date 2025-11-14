@@ -5,27 +5,25 @@ import { OrbitControls, GLTFLoader, RGBELoader } from "three-stdlib";
 function ThreeScene() {
   const containerRef = useRef(null);
 
-  const initializedRef = useRef(false);
+  // refs pour le 3D
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
   const rendererRef = useRef(null);
   const controlsRef = useRef(null);
-  const envMapRef = useRef(null);
-  const pmremRef = useRef(null);
 
+  // refs pour le matériau de la canette
   const canetteMaterialRef = useRef(null);
-  const originalMapRef = useRef(null);
+  const originalMapRef = useRef(null); // texture rouge d’origine
   const maxAnisoRef = useRef(1);
 
   const [sceneReady, setSceneReady] = useState(false);
 
+  // === INIT DE LA SCÈNE : 1x ===
   useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
-
     const scene = new THREE.Scene();
     sceneRef.current = scene;
 
+    // CAMERA
     const camera = new THREE.PerspectiveCamera(
       75,
       window.innerWidth / window.innerHeight,
@@ -35,67 +33,79 @@ function ThreeScene() {
     camera.position.set(0, 0.5, 3);
     cameraRef.current = camera;
 
+    // RENDERER
     const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+
+    // color management
     if ("outputColorSpace" in renderer) {
       renderer.outputColorSpace = THREE.SRGBColorSpace;
     } else {
       renderer.outputEncoding = THREE.sRGBEncoding;
     }
-    renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    maxAnisoRef.current = renderer.capabilities.getMaxAnisotropy();
+
     rendererRef.current = renderer;
+    maxAnisoRef.current = renderer.capabilities.getMaxAnisotropy();
 
     if (containerRef.current) {
       containerRef.current.innerHTML = "";
       containerRef.current.appendChild(renderer.domElement);
     }
 
+    // ORBIT CONTROLS
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controlsRef.current = controls;
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    pmremGenerator.compileEquirectangularShader();
-    pmremRef.current = pmremGenerator;
+    // HDRI ENVIRONNEMENT
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
 
     new RGBELoader().setPath("/hdr/").load(
       "farmland_overcast_1k.hdr",
-      (hdrTexture) => {
-        const envMap = pmremGenerator.fromEquirectangular(hdrTexture).texture;
+      (hdr) => {
+        const envMap = pmrem.fromEquirectangular(hdr).texture;
         scene.environment = envMap;
         scene.background = envMap;
-        envMapRef.current = envMap;
-
-        hdrTexture.dispose();
+        hdr.dispose();
+        pmrem.dispose();
       },
       undefined,
-      (err) => console.error("HDRI error:", err)
+      (err) => console.error("HDR error:", err)
     );
 
+    // CHARGER LE MODELE UNE FOIS
     const loader = new GLTFLoader();
     loader.load(
-      "/models/jost.glb",
+      "/models/cola.glb",
       (gltf) => {
         const model = gltf.scene;
-        model.scale.set(1, 1, 1);
 
+        // recentrer la canette
         const box = new THREE.Box3().setFromObject(model);
         const center = box.getCenter(new THREE.Vector3());
         model.position.sub(center);
-        model.position.y -= 0.4;
+        model.position.y -= 0.3;
 
+        // trouver le matériau de la canette (celui avec la map)
         let found = false;
         model.traverse((child) => {
           if (child.isMesh && child.material) {
-            if (!found && child.material.map) {
-              canetteMaterialRef.current = child.material;
-              originalMapRef.current = child.material.map;
+            const mat = child.material;
+            if (!found && mat.map) {
+              canetteMaterialRef.current = mat;
+              originalMapRef.current = mat.map;
               found = true;
+              console.log("✔ Material trouvé pour la canette :", mat.name);
             }
           }
         });
+
         if (!found) {
+          console.warn(
+            "⚠ Aucun matériau avec map trouvé, on prend le premier mesh comme fallback."
+          );
           model.traverse((child) => {
             if (!canetteMaterialRef.current && child.isMesh && child.material) {
               canetteMaterialRef.current = child.material;
@@ -103,129 +113,146 @@ function ThreeScene() {
           });
         }
 
+        // un peu de tuning PBR
+        const m = canetteMaterialRef.current;
+        if (m) {
+          if ("metalness" in m) m.metalness = 1.0;
+          if ("roughness" in m) m.roughness = 0.05;
+          if ("envMapIntensity" in m) m.envMapIntensity = 1.0;
+        }
+
         scene.add(model);
         setSceneReady(true);
       },
       undefined,
-      (err) => console.error("Model error:", err)
+      (err) => console.error("GLB load error:", err)
     );
 
-    let running = true;
+    // loop
+    let stop = false;
     const animate = () => {
-      if (!running) return;
+      if (stop) return;
       requestAnimationFrame(animate);
       controls.update();
       renderer.render(scene, camera);
     };
     animate();
 
+    // resize
     const onResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      const cam = cameraRef.current;
+      const rend = rendererRef.current;
+      if (!cam || !rend) return;
+      cam.aspect = window.innerWidth / window.innerHeight;
+      cam.updateProjectionMatrix();
+      rend.setSize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener("resize", onResize);
 
+    // cleanup
     return () => {
-      running = false;
+      stop = true;
       window.removeEventListener("resize", onResize);
       controls.dispose();
-      scene.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.geometry?.dispose?.();
-          const mat = obj.material;
-          if (mat) {
-            if (Array.isArray(mat)) {
-              mat.forEach((m) => {
-                m.map?.dispose?.();
-                m.dispose?.();
-              });
-            } else {
-              mat.map?.dispose?.();
-              mat.dispose?.();
-            }
+
+      scene.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose?.();
+          const mat = child.material;
+          if (Array.isArray(mat)) {
+            mat.forEach((m) => {
+              m.map?.dispose?.();
+              m.dispose?.();
+            });
+          } else if (mat) {
+            mat.map?.dispose?.();
+            mat.dispose?.();
           }
         }
       });
-      scene.environment = null;
-      scene.background = null;
-      envMapRef.current?.dispose?.();
-      pmremRef.current?.dispose?.();
+
       renderer.dispose();
-      if (containerRef.current && renderer.domElement) {
-        containerRef.current.removeChild(renderer.domElement);
-      }
-      canetteMaterialRef.current = null;
-      originalMapRef.current = null;
-      initializedRef.current = false;
+      if (containerRef.current) containerRef.current.innerHTML = "";
     };
   }, []);
 
-  // ======== HELPERS ========
-  const versionSafeSRGB = (tex) => {
+  // helper pour marquer texture en sRGB
+  const markSRGB = (tex) => {
     if (!tex) return;
-    if ("colorSpace" in tex) tex.colorSpace = THREE.SRGBColorSpace;
-    else tex.encoding = THREE.sRGBEncoding;
-  };
-
-  const applyMap = (tex) => {
-    const mat = canetteMaterialRef.current;
-    const base = originalMapRef.current;
-    if (!mat) return;
-    versionSafeSRGB(tex);
-    tex.flipY = false;
-    if (base) {
-      tex.wrapS = base.wrapS;
-      tex.wrapT = base.wrapT;
-      tex.offset.copy(base.offset);
-      tex.repeat.copy(base.repeat);
-      tex.center.copy(base.center);
-      tex.rotation = base.rotation;
-      tex.anisotropy = maxAnisoRef.current;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
+    if ("colorSpace" in tex) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      tex.encoding = THREE.sRGBEncoding;
     }
-    if (mat.map && mat.map !== originalMapRef.current) mat.map.dispose?.();
-    mat.map = tex;
-    mat.color?.set?.(0xffffff);
-    mat.needsUpdate = true;
   };
 
+  // === CHANGER LA TEXTURE DE LA CANETTE ===
   const setImageTexture = (url) => {
+    const mat = canetteMaterialRef.current;
+    if (!mat) {
+      console.warn("Matériau de la canette pas encore prêt");
+      return;
+    }
+
     const loader = new THREE.TextureLoader();
     loader.load(
       url,
-      (tex) => applyMap(tex),
+      (tex) => {
+        markSRGB(tex);
+        tex.flipY = false;
+
+        // copier les paramètres de l’original si dispo
+        const base = originalMapRef.current;
+        if (base) {
+          tex.wrapS = base.wrapS;
+          tex.wrapT = base.wrapT;
+          tex.offset.copy(base.offset);
+          tex.repeat.copy(base.repeat);
+          tex.center.copy(base.center);
+          tex.rotation = base.rotation;
+        }
+        tex.anisotropy = maxAnisoRef.current;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+
+        // libérer ancienne map (sauf l’original qu’on garde)
+        if (mat.map && mat.map !== originalMapRef.current) {
+          mat.map.dispose?.();
+        }
+
+        mat.map = tex;
+        mat.color?.set?.(0xffffff);
+        mat.needsUpdate = true;
+        console.log("🖼️ Nouvelle texture :", url);
+      },
       undefined,
       (err) => console.error("Texture load error:", err)
     );
   };
 
-  const setSolidColor = (hex) => {
-    const mat = canetteMaterialRef.current;
-    if (!mat) return;
-    if (mat.map && mat.map !== originalMapRef.current) mat.map.dispose?.();
-    mat.map = null;
-    mat.color?.set?.(hex);
-    if ("metalness" in mat) mat.metalness = 0.05;
-    if ("roughness" in mat) mat.roughness = 0.85;
-    mat.needsUpdate = true;
-  };
-
+  // === RESTAURER LA TEXTURE ROUGE D’ORIGINE ===
   const restoreOriginal = () => {
     const mat = canetteMaterialRef.current;
     const orig = originalMapRef.current;
-    if (!mat || !orig) return;
-    if (mat.map && mat.map !== orig) mat.map.dispose?.();
+    if (!mat || !orig) {
+      console.warn("Pas d’original à restaurer");
+      return;
+    }
+
+    // supprimer éventuellement une texture custom
+    if (mat.map && mat.map !== orig) {
+      mat.map.dispose?.();
+    }
+
     mat.map = orig;
     mat.color?.set?.(0xffffff);
-    if ("metalness" in mat) mat.metalness = 0.2;
-    if ("roughness" in mat) mat.roughness = 0.6;
+    if ("metalness" in mat) mat.metalness = 1.0;
+    if ("roughness" in mat) mat.roughness = 0.05;
     mat.needsUpdate = true;
+    console.log("↩️ Texture originale restaurée");
   };
 
-  // ======== UI ========
   return (
     <>
       {sceneReady && (
@@ -238,79 +265,68 @@ function ThreeScene() {
             display: "flex",
             gap: 12,
             zIndex: 10,
+            background: "rgba(255,255,255,0.8)",
+            padding: "8px 16px",
+            borderRadius: 999,
+            backdropFilter: "blur(8px)",
             alignItems: "center",
-            background: "rgba(255,255,255,0.7)",
-            padding: "8px 12px",
-            borderRadius: 20,
-            backdropFilter: "blur(6px)",
           }}
         >
-          {/* Lichtpaars */}
+          {/* Rouge = map originale */}
           <button
             onClick={restoreOriginal}
-            title="Lichtpaars"
+            title="Rouge (original)"
             style={{
-              width: 40,
-              height: 40,
+              width: 32,
+              height: 32,
               borderRadius: "50%",
-              background: "#e84640ff",
               border: "2px solid #666",
+              background: "#d7262b",
               cursor: "pointer",
             }}
           />
-          {/* Lichtblauw */}
+
+          {/* Rose */}
           <button
-            onClick={() => setSolidColor("#A9D3FF")}
-            title="Lichtblauw"
+            onClick={() => setImageTexture("public/textures/can_pink.png")}
+            title="Rose"
             style={{
-              width: 40,
-              height: 40,
+              width: 32,
+              height: 32,
               borderRadius: "50%",
-              background: "#a8df93ff",
               border: "2px solid #666",
+              background: "#ff9adf",
               cursor: "pointer",
             }}
           />
-          {/* Rood texture */}
+
+          {/* Jaune */}
           <button
-            onClick={() => setImageTexture("/textures/can_red.png")}
-            title="Rood texture"
+            onClick={() => setImageTexture("public/textures/can_yellow.png")}
+            title="Jaune"
             style={{
-              width: 40,
-              height: 40,
+              width: 32,
+              height: 32,
               borderRadius: "50%",
-              background: "#4d5abfff",
               border: "2px solid #666",
+              background: "#ffd447",
               cursor: "pointer",
             }}
           />
-          {/* Geel texture */}
+
+          {/* Bleu */}
           <button
-            onClick={() => setImageTexture("/textures/can_yellow.png")}
-            title="Geel texture"
+            onClick={() => setImageTexture("/textures/can_blue.png")}
+            title="Bleu"
             style={{
-              width: 40,
-              height: 40,
+              width: 32,
+              height: 32,
               borderRadius: "50%",
-              background: "#9138beff",
               border: "2px solid #666",
+              background: "#32cfe3ff",
               cursor: "pointer",
             }}
           />
-          {/* Reset */}
-          <button
-            onClick={restoreOriginal}
-            title="Reset"
-            style={{
-              padding: "8px 12px",
-              borderRadius: 12,
-              border: "1px solid #666",
-              background: "white",
-              cursor: "pointer",
-            }}
-          >
-            Reset
-          </button>
         </div>
       )}
 
