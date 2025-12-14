@@ -1,16 +1,44 @@
-# React + Vite
+# Three.js Can Scene (React)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Dit project is gebouwd met **React + Vite** en gebruikt **Three.js** om een interactief 3D can-model weer te geven.  
+De scene maakt gebruik van een **HDRI environment map** voor realistische belichting en laat toe om dynamisch de **texture** van de can te veranderen via knoppen.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- Three.js scene setup (Scene, PerspectiveCamera, WebGLRenderer)
+- OrbitControls voor rotatie en zoom
+- GLTFLoader voor het laden van een `.glb` 3D-model
+- HDRI belichting met RGBELoader
+- Dynamisch wisselen van textures
+- Automatische resize handling
+- Correcte cleanup om memory leaks te vermijden
 
-## React Compiler
+## Gebruikte code en bronnen
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. `import * as THREE from "three";`  
+   → Basis van Three.js (scene, camera, renderer, material, etc.)  
+   🔗 https://threejs.org/docs/
 
-## Expanding the ESLint configuration
+2. `import { OrbitControls } from "three-stdlib";`  
+   → Laat toe om de camera te bewegen met muis (draaien, zoomen)  
+   🔗 https://threejs.org/docs/#examples/en/controls/OrbitControls
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+3. `import { GLTFLoader } from "three-stdlib";`  
+   → Voor het laden van `.glb` modellen zoals de can  
+   🔗 https://threejs.org/docs/#examples/en/loaders/GLTFLoader
+
+4. `const pmrem = new THREE.PMREMGenerator(renderer);`  
+   → Converteert HDR naar environment map bruikbaar met PBR  
+   🔗 https://threejs.org/docs/#api/en/extras/PMREMGenerator
+
+5. `new THREE.TextureLoader().load("/textures/can_pink.png");`  
+   → Laadt een nieuwe texture voor het label van het blikje  
+   🔗 https://threejs.org/docs/#api/en/loaders/TextureLoader
+
+6. `scene.environment = envMap;`  
+   → Maakt reflecties mogelijk via de HDRI in PBR-materialen  
+   🔗 https://threejs.org/docs/#api/en/scenes/Scene.environment
+
+7. 🎥 **Leer Three.js (video tutorial)**  
+   → Uitgebreide uitleg over Three.js en scene setup  - HDR/ Color space ect
+   🔗 https://youtu.be/6XvqaokjuYU?si=0wPivIzPxduGVi9o
